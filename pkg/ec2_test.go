@@ -4,12 +4,16 @@ import (
 	"context"
 	"testing"
 
+	"github.com/app-sre/aws-resource-exporter/pkg/awsclient"
 	"github.com/app-sre/aws-resource-exporter/pkg/awsclient/mock"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"log/slog"
+	"time"
+
 	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	servicequotas_types "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
-	"github.com/golang/mock/gomock"
+	"go.uber.org/mock/gomock"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -62,4 +66,28 @@ func TestGetQuotaValueWithContextError(t *testing.T) {
 	quotaValue, err := getQuotaValueWithContext(mockClient, ec2ServiceCode, transitGatewayPerAccountQuotaCode, ctx)
 	assert.NotNil(t, err)
 	assert.Equal(t, quotaValue, 0.0)
+}
+
+func TestCollectInstancesBandwidthError(t *testing.T) {
+	ctx := context.TODO()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockClient := mock.NewMockClient(ctrl)
+
+	mockClient.EXPECT().DescribeInstancesAll(ctx).Return(nil, assert.AnError)
+
+	cache := NewMetricsCache(time.Second)
+	// We don't have a logger, create a dummy one
+	logger := slog.Default()
+
+	cfg := aws.Config{}
+
+	awsclient.AwsExporterMetrics = awsclient.NewExporterMetrics("test")
+
+	// Function shouldn't panic
+	collectInstancesBandwidth(mockClient, cfg, cache, logger, ctx)
+
+	metrics := cache.GetAllMetrics()
+	assert.Empty(t, metrics)
 }
